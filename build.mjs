@@ -19,7 +19,7 @@ const fontsHead='<link rel="preload" href="/assets/fonts/onest-variable.ttf" as=
 const ver=createHash('sha1').update(['styles.css','app.js','voyage.js','motion.css','motion.js','home.css','home.js','gummies.js','gummy-shape.js'].map(f=>readFileSync('src/'+f)).join('')).digest('hex').slice(0,8);
 const filmHead=`<script src="/voyage.js?v=${ver}" defer></script>`;
 const motionHead=`<link rel="stylesheet" href="/motion.css?v=${ver}"><script src="/motion.js?v=${ver}" defer></script>`;
-const homeHead=`<link rel="stylesheet" href="/home.css?v=${ver}"><script type="module" src="/home.js?v=${ver}"></script>`;
+const homeHead=`<link rel="stylesheet" href="/home.css?v=${ver}"><script>{const root=document.documentElement;root.dataset.gummiesBoot='pending';setTimeout(()=>{if(root.dataset.gummiesBoot==='pending')root.dataset.gummiesBoot='expired';},4000);}</script><script type="module" src="/home.js?v=${ver}"></script>`;
 async function page(path,title,description,body,options={}){
  const url=origin+path;routes.push(path);
  const json=options.product?{'@context':'https://schema.org','@type':'Product',name:`Moonvit ${options.product.name} — ${options.product.title}`,description:options.product.description,image:origin+'/assets/'+options.product.id+'-pack.webp',brand:{'@type':'Brand',name:'Moonvit'}}:{'@context':'https://schema.org','@type':'WebPage',name:title,url,description};

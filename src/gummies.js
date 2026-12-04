@@ -1,10 +1,11 @@
 // Closed gummy volumes with the approved photographic appearance.
 // Object-space projections preserve the approved photo; a horizontal cap prevents pinched pole highlights.
-export async function createGummyViewer(host){
+export async function createGummyViewer(host,{signal}={}){
  const shapeUrl=new URL('./gummy-shape.js',import.meta.url);shapeUrl.search=new URL(import.meta.url).search;
  const [THREE,{gummyProfile,nextGummyPose,gummyBubbles}]=await Promise.all([
   import(new URL('./assets/vendor/three.module.js',import.meta.url).href),import(shapeUrl.href)
  ]);
+ if(signal?.aborted)return null;
  const caption=host.closest('figure').querySelector('figcaption'),fallback=host.querySelector('img');
  const canvas=document.createElement('canvas');canvas.setAttribute('aria-hidden','true');
  let renderer;
@@ -14,7 +15,7 @@ export async function createGummyViewer(host){
  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(22,1,.1,30);
  camera.position.set(0,.7,8.1);camera.lookAt(0,0,0);
  // Broad photographic softboxes, in linear HDR. Tiny round lights made the gel read as painted plastic.
- const sizeOfFace=128,environmentFaces=[];
+ const sizeOfFace=128,environmentFaces=[],d=new THREE.Vector3();
  const lights=[{d:new THREE.Vector3(.9,1.3,1).normalize(),c:[1,.97,.95],power:16,w:.3,h:.5},
   {d:new THREE.Vector3(-.95,.25,.25).normalize(),c:[.76,.84,1],power:2.4,w:.12,h:.8},
   {d:new THREE.Vector3(.15,.8,-1).normalize(),c:[1,.8,.8],power:.7,w:.25,h:.25}];
@@ -24,7 +25,8 @@ export async function createGummyViewer(host){
   const pixels=new Uint16Array(sizeOfFace*sizeOfFace*4);
   for(let y=0;y<sizeOfFace;y++)for(let x=0;x<sizeOfFace;x++){
    const u=(x+.5)/sizeOfFace*2-1,v=(y+.5)/sizeOfFace*2-1;
-   const d=new THREE.Vector3(...[[1,-v,-u],[-1,-v,u],[u,1,v],[u,-1,-v],[u,-v,1],[-u,-v,-1]][face]).normalize();
+   switch(face){case 0:d.set(1,-v,-u);break;case 1:d.set(-1,-v,u);break;case 2:d.set(u,1,v);break;case 3:d.set(u,-1,-v);break;case 4:d.set(u,-v,1);break;default:d.set(-u,-v,-1);}
+   d.normalize();
    const colour=[.10,.075,.085];
    for(const light of lights){const forward=d.dot(light.d);if(forward<=0)continue;
     const x=Math.abs(d.dot(light.x)/forward),y=Math.abs(d.dot(light.y)/forward);
@@ -41,6 +43,7 @@ export async function createGummyViewer(host){
  geometry.scale(1,1,.86);geometry.computeVertexNormals();
  let photograph;
  try{photograph=await new THREE.TextureLoader().loadAsync(fallback.currentSrc||fallback.src);}catch{renderer.dispose();environment.dispose();environmentFaces.forEach(t=>t.dispose());geometry.dispose();return null;}
+ if(signal?.aborted){renderer.dispose();environment.dispose();environmentFaces.forEach(t=>t.dispose());geometry.dispose();photograph.dispose();return null;}
  photograph.colorSpace=THREE.SRGBColorSpace;photograph.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
  const material=new THREE.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.17,ior:1.42,
   clearcoat:0,specularIntensity:1,envMapIntensity:1,toneMapped:false});
@@ -118,7 +121,7 @@ export async function createGummyViewer(host){
  function reveal(){ready=true;host.classList.add('is-ready');host.dataset.state='ready';host.tabIndex=0;fallback.setAttribute('aria-hidden','true');caption.textContent='Потяни в любую сторону';}
  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();revealFallback();});canvas.addEventListener('webglcontextrestored',()=>{if(!disposed){reveal();requestDraw();}});
  const disposeScene=()=>{renderer.dispose();environment.dispose();environmentFaces.forEach(t=>t.dispose());photograph.dispose();geometry.dispose();material.dispose();bubbleGeometry.dispose();bubbleMaterial.dispose();};
- try{size();await renderer.compileAsync(scene,camera);if(shaderFailed)throw new Error('Gummy photographic material failed to compile');pair.rotation.set(pose.pitch,pose.yaw,0,'YXZ');renderer.render(scene,camera);host.append(canvas);reveal();}
+ try{size();await renderer.compileAsync(scene,camera);if(signal?.aborted){disposeScene();return null;}if(shaderFailed)throw new Error('Gummy photographic material failed to compile');pair.rotation.set(pose.pitch,pose.yaw,0,'YXZ');renderer.render(scene,camera);host.append(canvas);reveal();}
  catch{disposeScene();return null;}
  host.addEventListener('pointerdown',onDown);host.addEventListener('pointermove',onMove);host.addEventListener('pointerup',onUp);host.addEventListener('pointercancel',onUp);host.addEventListener('lostpointercapture',onUp);host.addEventListener('keydown',onKey);host.addEventListener('dblclick',onReset);host.addEventListener('blur',onBlur);
  document.addEventListener('visibilitychange',onVisibility);resizeObserver.observe(host);intersection.observe(host);

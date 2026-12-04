@@ -20,13 +20,14 @@ class NodeStub{
  focus(){}setPointerCapture(){}getBoundingClientRect(){return{width:340,height:340/1.5};}
  get clientWidth(){return 340;}
 }
-for(const mode of ['normal','reduced','no-webgl','texture-error','shader-error']){
+for(const mode of ['normal','reduced','no-webgl','texture-error','shader-error','late-3d']){
  let now=0,id=0,renderCount=0,lastPair;const rafs=new Map(),observers=[];
  const caption=new NodeStub(),image=new NodeStub();image.src='https://example.test/skroll/assets/gummies-3d-v3.webp';
  const host=new NodeStub();host.closest=()=>({querySelector:()=>caption});host.querySelector=()=>image;
  const doc=new NodeStub();doc.hidden=false;doc.documentElement=new NodeStub();doc.createElement=()=>new NodeStub();
  const reduced=new NodeStub();reduced.matches=mode==='reduced';
  class Observer{constructor(fn){this.fn=fn;observers.push(this);}observe(){}disconnect(){this.disconnected=true;}}
+ const signal={aborted:false};
  class Renderer{
   constructor(){if(mode==='no-webgl')throw Error('Unavailable');this.debug={};this.capabilities={getMaxAnisotropy:()=>4};}
   setClearColor(){}setPixelRatio(){}setSize(){}dispose(){this.disposed=true;}
@@ -44,15 +45,15 @@ for(const mode of ['normal','reduced','no-webgl','texture-error','shader-error']
    const air=scene.getObjectByName('gummy-air');assert.equal(air.count,28);
    const matrix=new core.Matrix4(),point=new core.Vector3();
    for(let i=0;i<air.count;i++){air.getMatrixAt(i,matrix);point.setFromMatrixPosition(matrix);assert.ok(Number.isFinite(matrix.determinant())&&matrix.determinant()>0);assert.ok(point.y>-.585&&point.y<.585,'Air bubbles remain inside the closed gel volume');}
-   if(mode==='shader-error')this.debug.onShaderError();}
+   if(mode==='shader-error')this.debug.onShaderError();if(mode==='late-3d')signal.aborted=true;}
   render(scene){renderCount++;lastPair=scene.getObjectByName('gummy-pair');}
  }
  class TextureLoader{async loadAsync(){if(mode==='texture-error')throw Error('Image unavailable');return new core.Texture();}}
  const context={THREE:{...core,WebGLRenderer:Renderer,TextureLoader},gummyProfile,nextGummyPose,gummyBubbles,document:doc,matchMedia:()=>reduced,
   devicePixelRatio:2,performance:{now:()=>now},ResizeObserver:Observer,IntersectionObserver:Observer,MutationObserver:Observer,
   requestAnimationFrame:fn=>{rafs.set(++id,fn);return id;},cancelAnimationFrame:id=>rafs.delete(id)};
- const create=runInNewContext(`(async function(host){${body}})`,context),viewer=await create(host);
- if(['no-webgl','texture-error','shader-error'].includes(mode)){assert.equal(viewer,null);assert.ok(!host.classes.has('is-ready'));assert.ok(!image.attributes.has('aria-hidden'));continue;}
+ const create=runInNewContext(`(async function(host,signal){${body}})`,context),viewer=await create(host,signal);
+ if(['no-webgl','texture-error','shader-error','late-3d'].includes(mode)){assert.equal(viewer,null);assert.ok(!host.classes.has('is-ready'));assert.ok(!image.attributes.has('aria-hidden'));assert.equal(host.children.length,0);continue;}
  const flush=()=>{let count=0;while(rafs.size&&count++<240){const jobs=[...rafs.values()];rafs.clear();now+=16;jobs.forEach(fn=>fn(now));}assert.equal(rafs.size,0,'Rendering sleeps when interaction settles');};
  assert.ok(host.classes.has('is-ready'));assert.equal(host.children.length,1);assert.equal(host.tabIndex,0);
  const pointer={pointerId:1,pointerType:'mouse',button:0,clientX:0,clientY:0};
@@ -70,6 +71,36 @@ for(const mode of ['normal','reduced','no-webgl','texture-error','shader-error']
  doc.hidden=true;doc.dispatch('visibilitychange');assert.equal(rafs.size,0);doc.hidden=false;doc.dispatch('visibilitychange');flush();assert.ok(renderCount>3);
  viewer.dispose();assert.equal(host.children.length,0);assert.ok(!host.classes.has('is-ready'));assert.ok(observers.every(o=>o.disconnected));assert.equal(rafs.size,0);
 }
+// Starting paths must converge without exposing the fallback while a model is pending.
+const homeSource=await readFile(new URL('../src/home.js',import.meta.url),'utf8');
+const loaderSource=homeSource.slice(homeSource.indexOf(' // Start before'),homeSource.lastIndexOf('\n}'))
+ .replaceAll('import.meta.url',"'https://example.test/skroll/home.js?v=test'")
+ .replace('import(url.href)','loadModule(url.href)');
+for(const path of ['scroll','skip','direct','timeout','gpu-failure','bootstrap-expired']){
+ const host=new NodeStub(),doc=new NodeStub(),timers=new Map();
+ doc.documentElement=new NodeStub();doc.documentElement.dataset.gummiesBoot=path==='bootstrap-expired'?'expired':'pending';
+ let starts=0,creates=0,observe,finishLoad;
+ class NearViewport{constructor(fn,options){observe=fn;assert.equal(options.rootMargin,'640px');}observe(){}disconnect(){}}
+ const pending=new Promise(resolve=>{finishLoad=resolve;});
+ const ctx={document:doc,window:{IntersectionObserver:NearViewport},location:{hash:path==='direct'?'#ritual':''},URL,AbortController,IntersectionObserver:NearViewport,$:()=>host,
+  loadModule:url=>{starts++;assert.ok(url.endsWith('/gummies.js?v=test'));return pending;},
+  setTimeout:(f,ms)=>{timers.set(ms,f);return ms;},clearTimeout:id=>timers.delete(id),addEventListener:()=>{}};
+ runInNewContext(loaderSource,ctx);
+ if(path==='bootstrap-expired'){assert.equal(host.dataset.state,undefined);assert.equal(starts,0);continue;}
+ if(path!=='direct')assert.equal(host.dataset.state,'waiting');
+ if(path==='skip')doc.dispatch('click',{target:{closest:selector=>selector==='a[href="#ritual"]'}});
+ else if(path!=='direct')observe([{isIntersecting:true}]);
+ assert.equal(starts,1);assert.equal(host.dataset.state,'loading');
+ if(path==='timeout')timers.get(6000)();
+ finishLoad({createGummyViewer:async element=>{creates++;if(path==='gpu-failure')return null;element.dataset.state='ready';return {};}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(creates,path==='timeout'?0:1);
+ assert.equal(host.dataset.state,['timeout','gpu-failure'].includes(path)?'fallback':'ready');
+ assert.ok(!host.attributes.has('aria-busy'));
+}
+const homeCSS=await readFile(new URL('../src/home.css',import.meta.url),'utf8');
+assert.ok(homeCSS.includes('[data-state=loading])>img{visibility:hidden}'),'Never display the photograph during active loading');
+assert.ok(homeCSS.includes('.hr-gummies-stage:focus{outline:none}'),'The old focus frame must not return');
 // Narrow panes must expose essentially the full composition, not a 20–30% sliver of a wide frame.
 const voyage=await readFile(new URL('../src/voyage.js',import.meta.url),'utf8');
 const frameBody=voyage.match(/function frameSpan\(aspect,space=false\)\{([\s\S]*?)\}/)[1];

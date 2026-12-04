@@ -70,17 +70,33 @@ function initHome(){
   else if(button.matches('[data-show-all]'))filterCatalog('all');
  });
  $('.hr-filters').hidden=false;$$('[data-save],[data-open-bag]').forEach(button=>button.hidden=false);renderSaved();renderQuiz();
- // Load the 3D engine only when its small viewer is approaching the screen.
- const gummyHost=$('[data-gummies-viewer]');let gummyViewer=null,loading=false;
- async function loadGummies(){
-  if(loading)return;loading=true;
-  try{const url=new URL('./gummies.js',import.meta.url);url.search=new URL(import.meta.url).search;const module=await import(url.href);gummyViewer=await module.createGummyViewer(gummyHost);}
-  catch{gummyHost.dataset.state='fallback';}
- }
- if(gummyHost){
-  if('IntersectionObserver' in window){const lazy=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){lazy.disconnect();loadGummies();}},{rootMargin:'160px'});lazy.observe(gummyHost);}
-  else loadGummies();
-  addEventListener('pagehide',event=>{if(!event.persisted)gummyViewer?.dispose();});
+ // Start before the stage reaches the viewport; render either 3D or its photograph, never both.
+ const gummyHost=$('[data-gummies-viewer]');
+ if(gummyHost&&document.documentElement.dataset.gummiesBoot!=='expired'){
+  let gummyViewer=null,loading=false,lazy;
+  const controller=new AbortController();
+  const fallback=()=>{gummyHost.dataset.state='fallback';gummyHost.removeAttribute('aria-busy');};
+  gummyHost.dataset.state='waiting';
+  delete document.documentElement.dataset.gummiesBoot;
+  async function loadGummies(){
+   if(loading||controller.signal.aborted)return;loading=true;lazy?.disconnect();
+   gummyHost.dataset.state='loading';gummyHost.setAttribute('aria-busy','true');
+   const timeout=setTimeout(()=>{controller.abort();fallback();},6000);
+   try{
+    const url=new URL('./gummies.js',import.meta.url);url.search=new URL(import.meta.url).search;
+    const module=await import(url.href);
+    if(!controller.signal.aborted)gummyViewer=await module.createGummyViewer(gummyHost,{signal:controller.signal});
+    if(!gummyViewer)fallback();
+   }catch{fallback();}
+   finally{clearTimeout(timeout);gummyHost.removeAttribute('aria-busy');}
+  }
+  if(location.hash==='#ritual')loadGummies();
+  else if('IntersectionObserver' in window){
+   lazy=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))loadGummies();},{rootMargin:'640px'});lazy.observe(gummyHost);
+   document.addEventListener('click',event=>{if(event.target.closest('a[href="#ritual"]'))loadGummies();});
+   addEventListener('hashchange',()=>{if(location.hash==='#ritual')loadGummies();});
+  }else loadGummies();
+  addEventListener('pagehide',event=>{if(!event.persisted){controller.abort();lazy?.disconnect();gummyViewer?.dispose();}});
  }
 }
 if(typeof document!=='undefined')initHome();
