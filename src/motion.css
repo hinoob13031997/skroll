@@ -14,7 +14,11 @@
 @keyframes motion-orbit-a{to{transform:rotate(332deg) scaleY(.48)}}
 @keyframes motion-orbit-b{to{transform:rotate(398deg) scaleY(.58)}}
 .product-hero .motion-orbit{z-index:0;right:2%;width:50%;opacity:.32}
-.hr-ritual .motion-orbit{right:0;width:46%;opacity:.32;top:42%}
+.hr-ritual .motion-orbit{right:0;width:46%;top:42%}
+.motion-ready .hr-ritual .motion-orbit{opacity:.82}
+.hr-ritual .motion-orbit i:first-child{border-color:#b6ccea76}
+.hr-ritual .motion-orbit i:nth-child(2){border-color:#dfd4b35e}
+.hr-ritual .motion-orbit i:not(:last-child)::after{box-shadow:0 0 11px #b5d1ffb3}
 .motion-ready .product-hero>.pack{animation:motion-pack 7s ease-in-out infinite paused;transform-origin:50% 65%}
 @keyframes motion-pack{0%,100%{translate:0 0;rotate:-1deg}50%{translate:0 -16px;rotate:1deg}}
 .motion-ready .jar-lineup a:nth-child(2n) img{animation:motion-lineup 6.5s ease-in-out infinite paused}
